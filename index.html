@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-CN" id="top">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B0C0E">
+<title>文件架 · 直接下载</title>
+<meta name="description" content="一个纯静态的文件下载页：图片可预览原图，文件一键下载，无后端无登录。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0c0e'/%3E%3Cpath d='M6 12.5h6.2l1.6 2.3H26v8.7a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 6 23.5z' fill='none' stroke='%23d6b77e' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M16 16.4v4.8m0 0 2-2m-2 2-2-2' fill='none' stroke='%23d6b77e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* ===== 设计变量 ===== */
+:root{
+  --bg:#0B0C0E;
+  --panel:#111316;
+  --elev:#171A1E;
+  --line:rgba(255,255,255,.08);
+  --line-2:rgba(255,255,255,.19);
+  --text:#EDEEF0;
+  --dim:#99A0A9;
+  --faint:#6C737C;
+  --brass:#D6B77E;
+  --sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  --mono:"Cascadia Mono",ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
+  --r:6px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+html.lock{overflow:hidden}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.6 var(--sans);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+body::before{ /* 页面顶部一层极淡的顶光，避免纯黑发闷 */
+  content:"";position:fixed;inset:0 0 auto;height:340px;pointer-events:none;z-index:0;
+  background:radial-gradient(120% 100% at 50% 0%,rgba(214,183,126,.055),transparent 70%);
+}
+a{color:inherit}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.wrap{width:100%;max-width:1160px;margin:0 auto;padding:0 20px;position:relative;z-index:1}
+
+/* ===== 顶栏 ===== */
+.bar{
+  position:sticky;top:0;z-index:40;
+  background:rgba(11,12,14,.88);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.bar .wrap{display:flex;align-items:center;gap:14px;height:58px}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;font-weight:600;font-size:15px;letter-spacing:.01em;flex:0 0 auto}
+.brand svg{width:21px;height:21px;color:var(--brass);flex:0 0 auto}
+.search{position:relative;margin-left:auto;display:flex;align-items:center;width:min(200px,44vw)}
+.search svg{position:absolute;left:10px;width:14px;height:14px;color:var(--faint);pointer-events:none}
+.search input{
+  width:100%;height:36px;padding:0 10px 0 31px;
+  background:transparent;border:1px solid var(--line);border-radius:4px;
+  color:var(--text);font-family:inherit;font-size:16px;
+  transition:border-color .2s,background .2s;
+}
+.search input::placeholder{color:var(--faint)}
+.search input:hover{border-color:var(--line-2)}
+.search input:focus{outline:none;border-color:var(--brass);background:rgba(255,255,255,.02)}
+
+/* ===== 首屏 ===== */
+.hero{padding:42px 0 4px}
+.hero h1{
+  margin:0;font-size:clamp(28px,7.2vw,46px);line-height:1.2;
+  letter-spacing:-.022em;font-weight:600;
+}
+.hero h1 span{display:block;color:var(--dim);font-weight:600}
+.lede{margin:16px 0 0;max-width:46ch;color:var(--dim);font-size:15px;line-height:1.78}
+.tally{
+  margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line);
+  font-size:13px;color:var(--faint);letter-spacing:.01em;
+}
+.tally b{color:var(--dim);font-weight:600}
+
+/* ===== 筛选 ===== */
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:20px 0;border-bottom:1px solid var(--line)}
+.chip{
+  appearance:none;-webkit-appearance:none;cursor:pointer;
+  display:inline-flex;align-items:center;gap:6px;
+  min-height:38px;padding:0 14px;
+  border:1px solid var(--line);border-radius:999px;background:transparent;
+  color:var(--dim);font-size:13.5px;
+  transition:color .18s,border-color .18s,background .18s;
+}
+.chip:hover{color:var(--text);border-color:var(--line-2)}
+.chip i{font-style:normal;font-family:var(--mono);font-size:11.5px;color:var(--faint)}
+.chip[aria-pressed="true"]{background:var(--brass);border-color:var(--brass);color:#12100B;font-weight:600}
+.chip[aria-pressed="true"] i{color:rgba(18,16,11,.6)}
+
+/* ===== 文件网格 ===== */
+.grid{display:grid;grid-template-columns:1fr;gap:16px;padding:24px 0 8px}
+.card{
+  display:flex;flex-direction:column;min-width:0;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+  overflow:hidden;transition:border-color .25s;
+}
+.card:hover{border-color:var(--line-2)}
+.thumb{
+  position:relative;display:block;width:100%;aspect-ratio:4/3;
+  margin:0;padding:0;border:0;background:var(--elev);
+  overflow:hidden;cursor:pointer;color:inherit;
+}
+.thumb img{
+  display:block;width:100%;height:100%;object-fit:cover;
+  transition:transform .7s cubic-bezier(.22,.68,.24,1);
+}
+.card:hover .thumb img{transform:scale(1.035)}
+.zoom{
+  position:absolute;left:10px;bottom:10px;
+  display:inline-flex;align-items:center;gap:5px;
+  height:26px;padding:0 9px;border-radius:3px;
+  background:rgba(10,11,13,.72);border:1px solid rgba(255,255,255,.14);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+  font-size:11.5px;color:var(--text);letter-spacing:.02em;
+  opacity:0;transform:translateY(4px);
+  transition:opacity .2s,transform .2s;
+}
+.zoom svg{width:12px;height:12px}
+.card:hover .zoom,.thumb:focus-visible .zoom{opacity:1;transform:none}
+/* 非图片：用放大的后缀名当封面 */
+.thumb.ph{
+  display:grid;place-items:center;cursor:default;
+  background:
+    repeating-linear-gradient(135deg,rgba(255,255,255,.026) 0 1px,transparent 1px 9px),
+    linear-gradient(180deg,#171A1E,#121417);
+}
+.ext{
+  font-family:var(--mono);font-weight:700;
+  font-size:clamp(30px,8.4vw,42px);letter-spacing:.1em;line-height:1;
+  color:transparent;-webkit-text-stroke:1px rgba(255,255,255,.26);
+  padding-left:.1em;
+}
+@supports not (-webkit-text-stroke:1px #000){.ext{color:rgba(237,238,240,.2)}}
+
+.body{display:flex;flex-direction:column;gap:9px;flex:1;padding:14px 15px 15px;min-width:0}
+.name-row{display:flex;align-items:baseline;gap:10px;min-width:0}
+.name{
+  margin:0;flex:1 1 auto;min-width:0;
+  font-size:15px;font-weight:600;line-height:1.45;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.date{flex:0 0 auto;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:.02em}
+.meta{
+  margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:0 7px;
+  font-family:var(--mono);font-size:12px;color:var(--faint);letter-spacing:.02em;
+}
+.meta span+span::before{content:"/";margin-right:7px;color:rgba(255,255,255,.18)}
+.acts{display:flex;gap:8px;margin-top:auto;padding-top:6px}
+.dl{
+  flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  height:40px;border-radius:4px;background:var(--text);color:#0B0C0E;
+  font-size:13.5px;font-weight:600;text-decoration:none;
+  transition:background .18s,transform .18s;
+}
+.dl:hover{background:#fff}
+.dl:active{transform:translateY(1px)}
+.dl svg{width:14px;height:14px;color:currentColor}
+.copy{
+  flex:0 0 auto;width:40px;height:40px;
+  display:inline-grid;place-items:center;cursor:pointer;
+  border:1px solid var(--line);border-radius:4px;background:transparent;
+  color:var(--dim);transition:color .18s,border-color .18s;
+}
+.copy:hover{color:var(--text);border-color:var(--line-2)}
+.copy svg{width:15px;height:15px}
+.copy.done{color:var(--brass);border-color:rgba(214,183,126,.45)}
+
+/* ===== 空状态 ===== */
+.empty{
+  display:none;flex-direction:column;align-items:center;gap:14px;
+  padding:64px 20px 76px;text-align:center;
+}
+.empty.on{display:flex}
+.empty p{margin:0;color:var(--dim);font-size:14.5px}
+.empty button{
+  min-height:40px;padding:0 16px;cursor:pointer;
+  background:transparent;border:1px solid var(--line-2);border-radius:4px;
+  color:var(--text);font-size:13.5px;transition:border-color .2s,background .2s;
+}
+.empty button:hover{background:rgba(255,255,255,.04)}
+
+/* ===== 页脚 ===== */
+footer{margin-top:44px;border-top:1px solid var(--line);padding:24px 0 44px}
+.foot{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:baseline;justify-content:space-between}
+.foot p{margin:0;color:var(--faint);font-size:12.5px;line-height:1.7}
+.foot a{color:var(--dim);text-decoration:none;font-size:12.5px;border-bottom:1px solid var(--line-2);padding-bottom:1px}
+.foot a:hover{color:var(--text)}
+
+/* ===== 大图预览 ===== */
+.lb{
+  position:fixed;inset:0;z-index:80;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+  padding:18px;background:rgba(6,7,8,.95);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+.lb[hidden]{display:none}
+.lb-fig{margin:0;display:flex;flex-direction:column;align-items:center;gap:14px;min-width:0;max-width:100%}
+.lb-fig img{
+  display:block;max-width:100%;max-height:calc(100vh - 220px);
+  object-fit:contain;border-radius:4px;border:1px solid rgba(255,255,255,.1);
+  background:#000;
+}
+.lb-cap{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;justify-content:center;font-size:14px}
+.lb-cap .nm{font-weight:600}
+.lb-cap .mt{font-family:var(--mono);font-size:12px;color:var(--faint)}
+.lb-bar{display:flex;align-items:center;gap:10px}
+.lb-btn{
+  width:44px;height:44px;display:inline-grid;place-items:center;cursor:pointer;
+  background:transparent;border:1px solid var(--line);border-radius:4px;color:var(--dim);
+  transition:color .2s,border-color .2s,background .2s;
+}
+.lb-btn:hover{color:var(--text);border-color:var(--line-2);background:rgba(255,255,255,.04)}
+.lb-btn:disabled{opacity:.3;cursor:not-allowed}
+.lb-btn svg{width:16px;height:16px}
+.lb-count{font-family:var(--mono);font-size:12px;color:var(--faint);min-width:56px;text-align:center}
+.lb-save{
+  display:inline-flex;align-items:center;gap:7px;height:44px;padding:0 18px;
+  border-radius:4px;background:var(--text);color:#0B0C0E;
+  font-size:13.5px;font-weight:600;text-decoration:none;transition:background .18s;
+}
+.lb-save:hover{background:#fff}
+.lb-save svg{width:14px;height:14px}
+.lb-x{
+  position:absolute;top:16px;right:16px;width:42px;height:42px;
+  display:inline-grid;place-items:center;cursor:pointer;
+  background:transparent;border:1px solid var(--line);border-radius:50%;color:var(--dim);
+  transition:color .2s,border-color .2s;
+}
+.lb-x:hover{color:var(--text);border-color:var(--line-2)}
+.lb-x svg{width:16px;height:16px}
+
+/* ===== 提示条 ===== */
+.toast{
+  position:fixed;left:50%;bottom:26px;z-index:90;
+  transform:translate(-50%,10px);opacity:0;pointer-events:none;
+  max-width:calc(100vw - 40px);
+  padding:10px 18px;border-radius:999px;
+  background:var(--text);color:#0B0C0E;font-size:13px;font-weight:600;
+  transition:opacity .2s,transform .2s;
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* ===== 断点 ===== */
+@media (min-width:560px){
+  .grid{grid-template-columns:repeat(2,1fr);gap:18px}
+  .search{width:230px}
+  .search input{font-size:14px}
+}
+@media (min-width:920px){
+  .wrap{padding:0 28px}
+  .hero{padding:60px 0 8px}
+  .grid{grid-template-columns:repeat(3,1fr);gap:20px;padding:26px 0 10px}
+  .lb-x{top:24px;right:24px}
+}
+@media (hover:none){
+  .zoom{display:none}
+  .dl,.copy,.chip,.empty button,.lb-btn,.lb-save{min-height:44px}
+  .copy{width:44px;height:44px}
+}
+/* 窄屏上非图片卡片改成横排，省掉一大块空的封面区 */
+@media (max-width:559px){
+  .card:has(.thumb.ph){flex-direction:row;align-items:stretch}
+  .card:has(.thumb.ph) .thumb.ph{
+    flex:0 0 104px;width:104px;aspect-ratio:auto;
+    border-right:1px solid var(--line);
+  }
+  .card:has(.thumb.ph) .ext{font-size:17px;letter-spacing:.05em}
+  .card:has(.thumb.ph) .body{padding:13px 13px 13px;gap:7px}
+  .card:has(.thumb.ph) .name{font-size:14.5px}
+  .card:has(.thumb.ph) .dl{height:44px}
+  .card:has(.thumb.ph) .copy{width:44px;height:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition-duration:.001ms !important;animation-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <path d="M3 8.2h5.1l1.4 2H21v7.6a1.4 1.4 0 0 1-1.4 1.4H4.4A1.4 1.4 0 0 1 3 17.8z"/>
+        <path d="M12 11.7v4.1m0 0 1.8-1.8M12 15.8l-1.8-1.8"/>
+      </svg>
+      <span>文件架</span>
+    </a>
+    <label class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4" stroke-linecap="round"/>
+      </svg>
+      <input id="q" type="search" placeholder="搜文件名" autocomplete="off" aria-label="搜索文件名">
+    </label>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <h1>文件都在这儿，<span>想拿的直接拿。</span></h1>
+    <p class="lede">图片点开看原尺寸，其余点按钮就下载。全部静态托管，不弹广告、不用登录、不跳中转页。</p>
+    <p class="tally" id="tally"></p>
+  </section>
+
+  <section class="tools" aria-label="按类型筛选">
+    <div id="chips" role="group" aria-label="类型筛选"></div>
+  </section>
+
+  <section class="grid" id="grid" aria-live="polite"></section>
+
+  <div class="empty" id="empty">
+    <p id="emptyText">没有匹配的文件。</p>
+    <button type="button" id="reset">清空筛选</button>
+  </div>
+
+  <footer>
+    <div class="foot">
+      <p>文件就放在这个仓库的 files/ 目录里，纯静态托管，下载不跳转、不经过中转。</p>
+      <a href="#top">回到顶部</a>
+    </div>
+  </footer>
+
+</main>
+
+<!-- ===== 视图：大图预览 ===== -->
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="图片预览" hidden>
+  <button class="lb-x" id="lbClose" type="button" aria-label="关闭预览">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+  <figure class="lb-fig">
+    <img id="lbImg" alt="">
+    <figcaption class="lb-cap">
+      <span class="nm" id="lbName"></span>
+      <span class="mt" id="lbMeta"></span>
+    </figcaption>
+  </figure>
+  <div class="lb-bar">
+    <button class="lb-btn" id="lbPrev" type="button" aria-label="上一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l-7 7 7 7"/></svg>
+    </button>
+    <span class="lb-count" id="lbCount"></span>
+    <button class="lb-btn" id="lbNext" type="button" aria-label="下一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5l7 7-7 7"/></svg>
+    </button>
+    <a class="lb-save" id="lbSave" href="#" download>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10m0 0 3.6-3.6M12 14l-3.6-3.6"/><path d="M5 17.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-1.5"/></svg>
+      下载原图
+    </a>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* =========================================================
+   要加文件，只改下面这块 FILES 数组（其余代码不用动）
+
+   1. 把文件上传到仓库的 files/ 目录
+   2. 在数组里照格式加一行，注意逗号
+   3. 提交后等 1 分钟刷新页面
+
+   name  卡片上显示的名字（随便写中文）
+   file  相对路径。文件在 files/ 里就写 files/xxx.jpg
+         一律用相对路径，别写 https:// 也别写 /files/xxx，
+         这样站点放在 用户名.github.io/仓库名/ 下面也能正常加载
+   type  image | archive | doc | other（image 才会开启大图预览）
+   dim   可选，尺寸 / 内容说明
+   size  可选，显示用的体积（自己按实际大小填）
+   date  可选，显示用的日期
+
+   例：
+   { name:'新壁纸', file:'files/new.jpg', type:'image', dim:'2560 × 1440', size:'1.2 MB', date:'2026.12.23' },
+   ========================================================= */
+const FILES = [
+  { name:'雾港 · 壁纸 01', file:'files/wallpaper-01.jpg', type:'image',   dim:'1600 × 1000', size:'86 KB', date:'2026.12.18' },
+  { name:'雾港 · 壁纸 02', file:'files/wallpaper-02.jpg', type:'image',   dim:'1600 × 1000', size:'84 KB', date:'2026.12.18' },
+  { name:'夜航 · 壁纸 03', file:'files/wallpaper-03.jpg', type:'image',   dim:'1600 × 1000', size:'81 KB', date:'2026.12.19' },
+  { name:'图标素材包',     file:'files/icon-pack.zip',    type:'archive', dim:'3 个 SVG',    size:'1 KB',  date:'2026.12.20' },
+  { name:'字体清单',       file:'files/font-list.txt',    type:'doc',     dim:'纯文本',      size:'1 KB',  date:'2026.12.20' },
+  { name:'上手笔记',       file:'files/notes.md',         type:'doc',     dim:'Markdown',    size:'1 KB',  date:'2026.12.22' }
+];
+
+/* ===== 类型字典 ===== */
+const TYPES = {
+  image:   { label:'图片',   glyph:'<path d="M4 5.5h16v13H4z"/><circle cx="9" cy="10" r="1.6"/><path d="M4.6 16.4 9.8 12l3.4 3 2.5-2.2 3.7 3.6"/>' },
+  archive: { label:'压缩包', glyph:'<path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M12 8.4v4.2m0 0 1.7-1.7M12 12.6l-1.7-1.7"/>' },
+  doc:     { label:'文档',   glyph:'<path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5M9 13h6M9 16.2h4"/>' },
+  other:   { label:'其他',   glyph:'<path d="M5 6.5h5l1.6 2.2H19v10H5z"/><path d="M9.6 13.6h4.8"/>' }
+};
+
+const $  = (s) => document.querySelector(s);
+const grid = $('#grid');
+const chipsEl = $('#chips');
+const emptyEl = $('#empty');
+const qEl = $('#q');
+
+let filter = 'all';
+let query = '';
+let lbIndex = -1;   // 当前预览在 FILES 中的下标
+let lastFocus = null;
+
+/* ===== 小工具 ===== */
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function extOf(path){
+  const m = String(path).split('?')[0].match(/\.([a-z0-9]+)$/i);
+  return m ? m[1].toUpperCase() : 'FILE';
+}
+
+function metaOf(item){
+  return [extOf(item.file), item.dim, item.size].filter(Boolean);
+}
+
+function totalSizeText(){
+  const kb = FILES.reduce((n, f) => {
+    const m = String(f.size || '').match(/([\d.]+)\s*(KB|MB|GB)/i);
+    if (!m) return n;
+    const v = parseFloat(m[1]);
+    const unit = m[2].toUpperCase();
+    return n + (unit === 'GB' ? v * 1048576 : unit === 'MB' ? v * 1024 : v);
+  }, 0);
+  if (kb >= 1048576) return (kb / 1048576).toFixed(1) + ' GB';
+  if (kb >= 1024) return (kb / 1024).toFixed(1) + ' MB';
+  return Math.round(kb) + ' KB';
+}
+
+/* ===== 筛选条 ===== */
+function buildChips(){
+  const counts = { all: FILES.length };
+  FILES.forEach(f => { counts[f.type] = (counts[f.type] || 0) + 1; });
+  const order = ['all', 'image', 'archive', 'doc', 'other'];
+  chipsEl.innerHTML = order.filter(k => counts[k]).map(k => {
+    const label = k === 'all' ? '全部' : (TYPES[k] ? TYPES[k].label : '其他');
+    return `<button type="button" class="chip" data-filter="${k}" aria-pressed="${filter === k}">${label}<i>${counts[k]}</i></button>`;
+  }).join('');
+}
+
+/* ===== 卡片 ===== */
+function cardHTML(item, index){
+  const isImg = item.type === 'image';
+  const t = TYPES[item.type] || TYPES.other;
+  const meta = metaOf(item).map(v => `<span>${esc(v)}</span>`).join('');
+
+  const cover = isImg
+    ? `<button type="button" class="thumb" data-preview="${index}" aria-label="预览 ${esc(item.name)}">
+         <img src="${esc(item.file)}" alt="${esc(item.name)}" loading="lazy" decoding="async">
+         <span class="zoom">
+           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+           预览原图
+         </span>
+       </button>`
+    : `<div class="thumb ph" aria-hidden="true"><span class="ext">${esc(extOf(item.file))}</span></div>`;
+
+  return `<article class="card" data-type="${esc(item.type)}">
+    ${cover}
+    <div class="body">
+      <div class="name-row">
+        <h2 class="name" title="${esc(item.name)}">${esc(item.name)}</h2>
+        ${item.date ? `<span class="date">${esc(item.date)}</span>` : ''}
+      </div>
+      <p class="meta">${meta}</p>
+      <div class="acts">
+        <a class="dl" href="${esc(item.file)}" download="${esc(item.file.split('/').pop())}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10m0 0 3.6-3.6M12 14l-3.6-3.6"/><path d="M5 17.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-1.5"/></svg>
+          下载
+        </a>
+        <button type="button" class="copy" data-copy="${index}" aria-label="复制 ${esc(item.name)} 的下载链接" title="复制下载链接">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1.6"/><path d="M15 6.5V5.4A1.4 1.4 0 0 0 13.6 4H5.4A1.4 1.4 0 0 0 4 5.4v8.2A1.4 1.4 0 0 0 5.4 15H6.5"/></svg>
+        </button>
+      </div>
+    </div>
+  </article>`;
+}
+
+/* ===== 渲染 ===== */
+function visible(){
+  const q = query.trim().toLowerCase();
+  return FILES
+    .map((f, i) => ({ f, i }))
+    .filter(({ f }) => (filter === 'all' || f.type === filter))
+    .filter(({ f }) => !q || f.name.toLowerCase().includes(q) || f.file.toLowerCase().includes(q));
+}
+
+function render(){
+  const list = visible();
+  grid.innerHTML = list.map(({ f, i }) => cardHTML(f, i)).join('');
+  const none = list.length === 0;
+  grid.style.display = none ? 'none' : '';
+  emptyEl.classList.toggle('on', none);
+  if (none) {
+    $('#emptyText').textContent = query.trim()
+      ? `没有名字里带「${query.trim()}」的文件。`
+      : '这一类下面还没有东西。';
+  }
+}
+
+/* ===== 提示条 ===== */
+let toastTimer = null;
+function toast(msg){
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 1900);
+}
+
+/* ===== 复制链接 ===== */
+function legacyCopy(text, ok){
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(ta);
+  ta.select();
+  let done = false;
+  try { done = document.execCommand('copy'); } catch (e) { done = false; }
+  ta.remove();
+  if (done) ok(); else toast('浏览器不允许自动复制，地址已选中');
+}
+
+function copyLink(path){
+  const url = new URL(path, location.href).href;
+  const ok = () => toast('下载链接已复制');
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(url).then(ok).catch(() => legacyCopy(url, ok));
+  } else {
+    legacyCopy(url, ok);
+  }
+}
+
+/* ===== 大图预览 ===== */
+const lb = $('#lb');
+const lbImg = $('#lbImg');
+const imageList = () => FILES.map((f, i) => ({ f, i })).filter(({ f }) => f.type === 'image');
+
+function openLb(filesIndex, trigger){
+  const imgs = imageList();
+  const pos = imgs.findIndex(({ i }) => i === filesIndex);
+  if (pos < 0) return;
+  lbIndex = pos;
+  lastFocus = trigger || document.activeElement;
+  paintLb();
+  lb.hidden = false;
+  document.documentElement.classList.add('lock');
+  $('#lbClose').focus();
+}
+
+function paintLb(){
+  const imgs = imageList();
+  if (!imgs.length) return;
+  const { f } = imgs[lbIndex];
+  lbImg.src = f.file;
+  lbImg.alt = f.name;
+  $('#lbName').textContent = f.name;
+  $('#lbMeta').textContent = metaOf(f).join('  /  ');
+  $('#lbCount').textContent = `${lbIndex + 1} / ${imgs.length}`;
+  $('#lbSave').href = f.file;
+  $('#lbSave').setAttribute('download', f.file.split('/').pop());
+  const single = imgs.length < 2;
+  $('#lbPrev').disabled = single;
+  $('#lbNext').disabled = single;
+}
+
+function stepLb(delta){
+  const n = imageList().length;
+  if (!n) return;
+  lbIndex = (lbIndex + delta + n) % n;
+  paintLb();
+}
+
+function closeLb(){
+  lb.hidden = true;
+  document.documentElement.classList.remove('lock');
+  lbImg.removeAttribute('src');
+  lbIndex = -1;
+  if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+}
+
+/* ===== 事件 ===== */
+chipsEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  filter = btn.dataset.filter;
+  [...chipsEl.querySelectorAll('.chip')].forEach(c => c.setAttribute('aria-pressed', String(c === btn)));
+  render();
+});
+
+qEl.addEventListener('input', () => {
+  query = qEl.value;
+  render();
+});
+
+grid.addEventListener('click', (e) => {
+  const thumb = e.target.closest('[data-preview]');
+  if (thumb) { openLb(Number(thumb.dataset.preview), thumb); return; }
+  const cp = e.target.closest('[data-copy]');
+  if (cp) {
+    copyLink(FILES[Number(cp.dataset.copy)].file);
+    cp.classList.add('done');
+    setTimeout(() => cp.classList.remove('done'), 1400);
+  }
+});
+
+$('#reset').addEventListener('click', () => {
+  filter = 'all';
+  query = '';
+  qEl.value = '';
+  [...chipsEl.querySelectorAll('.chip')].forEach(c => c.setAttribute('aria-pressed', String(c.dataset.filter === 'all')));
+  render();
+});
+
+$('#lbClose').addEventListener('click', closeLb);
+$('#lbPrev').addEventListener('click', () => stepLb(-1));
+$('#lbNext').addEventListener('click', () => stepLb(1));
+lb.addEventListener('click', (e) => { if (e.target === lb) closeLb(); });
+
+document.addEventListener('keydown', (e) => {
+  if (lb.hidden) {
+    if (e.key === '/' && document.activeElement !== qEl) { e.preventDefault(); qEl.focus(); }
+    return;
+  }
+  if (e.key === 'Escape') { e.preventDefault(); closeLb(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); stepLb(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepLb(1); }
+});
+
+/* 键盘焦点不被弹层后的内容抢走 */
+lb.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const focusables = lb.querySelectorAll('button:not(:disabled), a[href]');
+  if (!focusables.length) return;
+  const first = focusables[0], last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
+/* ===== 启动 ===== */
+$('#tally').innerHTML = `<b>${FILES.length}</b> 个文件，合计约 ${esc(totalSizeText())}`;
+buildChips();
+render();
+
+/* 预览图加载失败时给出明确提示，而不是留一块空白 */
+grid.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img.tagName !== 'IMG') return;
+  const card = img.closest('.card');
+  if (card) card.style.opacity = '.45';
+}, true);
+</script>
+</body>
+</html>
